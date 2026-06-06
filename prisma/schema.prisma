@@ -1,0 +1,118 @@
+// Speak-to-Post data model. Multi-user-ready; single operator for now.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum DraftFormat {
+  single
+  thread
+  auto
+}
+
+enum DraftStatus {
+  draft
+  approved
+  discarded
+  scheduled
+  published
+}
+
+enum ScheduleStatus {
+  scheduled
+  publishing
+  posted
+  failed
+  canceled
+}
+
+enum Provider {
+  blotato
+  x_api
+}
+
+model User {
+  id         String      @id @default(cuid())
+  email      String      @unique
+  timezone   String      @default("America/New_York")
+  xAccountId String?
+  topics     Topic[]
+  recordings Recording[]
+  createdAt  DateTime    @default(now())
+}
+
+model Topic {
+  id         String        @id @default(cuid())
+  userId     String
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  toneHint   String?
+  styles     StyleSample[]
+  recordings Recording[]
+  createdAt  DateTime      @default(now())
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+model StyleSample {
+  id      String @id @default(cuid())
+  topicId String
+  topic   Topic  @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  text    String
+
+  @@index([topicId])
+}
+
+model Recording {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topicId    String
+  topic      Topic     @relation(fields: [topicId], references: [id], onDelete: Restrict)
+  audioUrl   String?
+  transcript String
+  drafts     Draft[]
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model Draft {
+  id          String          @id @default(cuid())
+  recordingId String
+  recording   Recording       @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+  format      DraftFormat     @default(auto)
+  // Edited RewriteOutput JSON (the review screen mutates this).
+  contentJson Json
+  status      DraftStatus     @default(draft)
+  scheduled   ScheduledPost[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([recordingId])
+}
+
+model ScheduledPost {
+  id             String         @id @default(cuid())
+  draftId        String
+  draft          Draft          @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  scheduledAtUtc DateTime
+  status         ScheduleStatus @default(scheduled)
+  provider       Provider       @default(blotato)
+  idempotencyKey String         @unique
+  qstashMessageId String?
+  providerPostId String?
+  error          String?
+  attempts       Int            @default(0)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([status, scheduledAtUtc])
+}
